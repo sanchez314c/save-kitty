@@ -1,0 +1,10 @@
+[Unit]
+Description=save-kitty Auto-Save Timer — Save tab state every 5 minutes
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

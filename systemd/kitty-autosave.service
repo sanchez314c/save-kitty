@@ -1,0 +1,7 @@
+[Unit]
+Description=save-kitty Auto-Save — Capture live Kitty tab state
+
+[Service]
+Type=oneshot
+ExecStart=/home/user/bin/relaunch-sessions.sh save
+Environment=DISPLAY=:1
