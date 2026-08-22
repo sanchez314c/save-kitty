@@ -24,7 +24,10 @@ INSTANCE_GROUP="${SAVE_KITTY_INSTANCE:-claude-projects-session}"
 # deployed copy (e.g. SAVE_KITTY_SERIALIZER=~/bin/kitty-save-tabs.py).
 SERIALIZER="${SAVE_KITTY_SERIALIZER:-${SCRIPT_DIR}/save-tabs.py}"
 # Optional external Codex serializer module (passed through to save-tabs.py).
-export SAVE_KITTY_CODEX_SERIALIZER="${SAVE_KITTY_CODEX_SERIALIZER:-}"
+# Auto-detected at the conventional deployed location when present.
+CODEX_DEFAULT=""
+[ -f "$HOME/bin/codex-kitty-save-tabs.py" ] && CODEX_DEFAULT="$HOME/bin/codex-kitty-save-tabs.py"
+export SAVE_KITTY_CODEX_SERIALIZER="${SAVE_KITTY_CODEX_SERIALIZER:-$CODEX_DEFAULT}"
 
 C='\033[0;36m' G='\033[0;32m' Y='\033[0;33m' R='\033[0;31m' N='\033[0m'
 
