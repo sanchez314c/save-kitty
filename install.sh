@@ -8,7 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-C='\033[0;36m' G='\033[0;32m' R='\033[0;31m' N='\033[0m'
+C='\033[0;36m' G='\033[0;32m' N='\033[0m'
 
 echo -e "${C}Installing save-kitty...${N}"
 

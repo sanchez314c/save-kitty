@@ -8,20 +8,48 @@ Kitty doesn't persist tab state. Close the window and your tabs are gone. If you
 
 ## Solution
 
-save-kitty polls the running Kitty instance every 5 minutes via remote control, captures the full tab state (titles, cwds, Claude session IDs), and writes it to a session config file. On next launch, Kitty restores exactly what was open.
+save-kitty polls the running Kitty instance every 5 minutes via remote control, captures the full tab state (titles, layouts, per-window cwds, Claude session IDs), and writes it to a session config file. On next launch, Kitty restores exactly what was open.
 
 ## How it works
 
 1. **Systemd timer** runs every 5 minutes
 2. **save-tabs.py** queries Kitty via its Unix socket (`kitty @ ls`)
-3. Extracts tab titles, working directories, and `--resume` session IDs from running processes
-4. Writes `~/.config/kitty/claude-session.conf`
+3. Extracts tab titles, layouts, working directories, and Claude session IDs from running processes
+4. Writes `~/.config/kitty/claude-session.conf` atomically — a serializer failure or empty result preserves the last known-good snapshot
 5. On launch, Kitty reads that config and restores all tabs
+
+## What gets preserved
+
+- **Tab layouts**: `fat`, `stack`, `splits`, etc. are re-emitted as `layout` directives
+- **Multiple windows per tab**: every window gets its own `launch` line, with per-window `cd` when the working directory differs
+- **Claude session IDs**: read from `--resume` in the running process cmdline; if absent, resolved via Claude Code's canonical `~/.claude/sessions/<pid>.json` PID→sessionId map
+- **Full claude argument lists**: flags like `--plugin-dir` are carried over (standard flags are re-emitted rather than copied). `--append-system-prompt` values that can't be inlined (multiline or very long) are cached to a file and re-emitted as `--append-system-prompt-file`
+- **claude-x / bun-run builds**: detected and re-launched through a configurable wrapper (see below); falls back to the regular `claude` binary when the wrapper isn't configured
+
+## Configuration
+
+All machine-specific paths are configurable via environment variables:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `SAVE_KITTY_CONF` | `~/.config/kitty/claude-session.conf` | Session snapshot path |
+| `SAVE_KITTY_SOCK_DIR` / `SAVE_KITTY_SOCK_PATTERN` | `/tmp` / `claude-projects-sock` | Kitty socket discovery (Kitty appends its PID to the socket path, hence the glob) |
+| `SAVE_KITTY_INSTANCE` | `claude-projects-session` | Kitty instance-group name |
+| `SAVE_KITTY_SERIALIZER` | `src/save-tabs.py` next to the script | Override to use a different serializer |
+| `SAVE_KITTY_CLAUDE_BIN` | `~/.local/bin/claude` | Claude binary used on resume |
+| `SAVE_KITTY_CLAUDE_X_BIN` | `~/bin/claude-x` | Optional claude-x wrapper (disabled if missing) |
+| `SAVE_KITTY_CLAUDE_FLAGS` | `--dangerously-skip-permissions --effort max --verbose` | Flags re-emitted on every resume |
+| `SAVE_KITTY_SESSIONS_DIR` | `~/.claude/sessions` | Claude PID→sessionId map directory |
+| `SAVE_KITTY_GLOBAL_CLAUDE_MD` | `~/.claude/CLAUDE.md` | Dedup target for append-system-prompt values |
+| `SAVE_KITTY_PROMPT_CACHE` | `~/.cache/kitty-session-prompts` | Cache dir for inline-unsafe prompt values |
+| `SAVE_KITTY_CODEX_SERIALIZER` | *(unset)* | Optional path to an external Codex session resolver module; Codex tabs restore as login shells when unset |
+
+`relaunch launch` never kills an existing Kitty session: if one is already running it starts a new independent window under a unique instance-group. It also scrubs `CLAUDE_CODE_*` env vars so restored sessions save transcripts normally.
 
 ## Install
 
 ```bash
-git clone https://github.com/jasonpaulmichaels/save-kitty.git
+git clone https://github.com/sanchez314c/save-kitty.git
 cd save-kitty
 chmod +x install.sh
 ./install.sh

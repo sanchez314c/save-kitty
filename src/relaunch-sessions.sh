@@ -2,8 +2,9 @@
 # ═══════════════════════════════════════════════════════════════
 #  save-kitty: Session Recovery & Auto-Save for Kitty Terminal
 #
-#  Captures live Kitty tab state (titles, working dirs, Claude
-#  session IDs) and restores them on crash, reboot, or relaunch.
+#  Captures live Kitty tab state (titles, layouts, working dirs,
+#  Claude session IDs) and restores them on crash, reboot, or
+#  relaunch.
 #
 #  Usage:
 #    save-kitty save     — snapshot current tab state
@@ -19,31 +20,63 @@ CONF="${SAVE_KITTY_CONF:-$HOME/.config/kitty/claude-session.conf}"
 SOCK_DIR="${SAVE_KITTY_SOCK_DIR:-/tmp}"
 SOCK_PATTERN="${SAVE_KITTY_SOCK_PATTERN:-claude-projects-sock}"
 INSTANCE_GROUP="${SAVE_KITTY_INSTANCE:-claude-projects-session}"
-CLAUDE_FLAGS="${SAVE_KITTY_CLAUDE_FLAGS:---dangerously-skip-permissions --effort max --verbose}"
+# Serializer lives next to this script by default; override to use a
+# deployed copy (e.g. SAVE_KITTY_SERIALIZER=~/bin/kitty-save-tabs.py).
+SERIALIZER="${SAVE_KITTY_SERIALIZER:-${SCRIPT_DIR}/save-tabs.py}"
+# Optional external Codex serializer module (passed through to save-tabs.py).
+export SAVE_KITTY_CODEX_SERIALIZER="${SAVE_KITTY_CODEX_SERIALIZER:-}"
 
 C='\033[0;36m' G='\033[0;32m' Y='\033[0;33m' R='\033[0;31m' N='\033[0m'
 
 find_socket() {
+  # Kitty appends its PID to the socket path, so we must glob.
   find "$SOCK_DIR" -name "${SOCK_PATTERN}*" -type s 2>/dev/null | sort | tail -1
 }
 
 save_state() {
   echo -e "${C}╔════════════════════════════════════════╗"
-  echo "║     SAVING SESSION STATE               ║"
+  echo "║     SAVING SESSION STATE — Pre-Reboot  ║"
   echo -e "╚════════════════════════════════════════╝${N}"
 
   SOCK=$(find_socket)
   if [ -z "$SOCK" ]; then
-    echo -e "${R}No Kitty socket found. Is Kitty running with listen_on?${N}"
+    echo -e "${R}No kitty session found. Is Kitty running with listen_on?${N}"
     exit 1
   fi
 
-  python3 "${SCRIPT_DIR}/save-tabs.py" \
-    --output "$CONF" \
-    --socket-pattern "$SOCK_PATTERN" \
-    --claude-flags "$CLAUDE_FLAGS"
+  K="kitty @ --to unix:${SOCK}"
 
-  echo -e "${G}Session state saved. Safe to close/reboot.${N}"
+  # Get tab data as JSON
+  TAB_JSON=$($K ls 2>/dev/null)
+  if [ -z "$TAB_JSON" ]; then
+    echo -e "${R}Could not read kitty state.${N}"
+    exit 1
+  fi
+
+  # Build session conf (atomic write; preserve last good snapshot on failure)
+  mkdir -p "$(dirname "$CONF")"
+
+  temp=$(mktemp "${CONF}.tmp.XXXXXX")
+  trap 'rm -f -- "$temp"' RETURN
+  if ! printf '%s' "$TAB_JSON" | python3 "$SERIALIZER" --stdin --output "$temp" >/dev/null; then
+    echo -e "${R}Serializer failed; preserved the last good snapshot at ${CONF}.${N}" >&2
+    return 1
+  fi
+  if [ ! -s "$temp" ]; then
+    echo -e "${R}Serializer produced an empty snapshot; preserved ${CONF}.${N}" >&2
+    return 1
+  fi
+  if ! grep -q '^launch ' "$temp"; then
+    echo -e "${R}Serializer produced no launch directives; preserved ${CONF}.${N}" >&2
+    return 1
+  fi
+  mv -- "$temp" "$CONF"
+  trap - RETURN
+
+  count=$(grep -c "^new_tab\|^title" "$CONF" | head -1)
+  echo -e "${G}Saved $count tabs to ${CONF}${N}"
+  echo -e "${G}Session IDs captured. Safe to reboot.${N}"
+  cat "$CONF"
 }
 
 launch_state() {
@@ -58,15 +91,33 @@ launch_state() {
   fi
 
   echo -e "${Y}Loading session from: ${CONF}${N}"
+  cat "$CONF"
+  echo ""
 
-  # Kill any existing instance-group instances
-  pkill -f "instance-group ${INSTANCE_GROUP}" 2>/dev/null || true
-  sleep 1
+  # Detect if a session kitty is already running.
+  # If yes → spawn a NEW independent window with a unique instance-group,
+  # leaving the existing one untouched.
+  # If no  → use the canonical instance-group + socket path.
+  if pgrep -f "instance-group ${INSTANCE_GROUP}" >/dev/null 2>&1; then
+    STAMP=$(date +%s)
+    RUN_INSTANCE_GROUP="${INSTANCE_GROUP}-${STAMP}"
+    SOCK_PATH="${SOCK_DIR}/${SOCK_PATTERN}-new-${STAMP}"
+    echo -e "${Y}Existing kitty session detected — launching as independent window (instance: ${RUN_INSTANCE_GROUP})${N}"
+  else
+    RUN_INSTANCE_GROUP="$INSTANCE_GROUP"
+    SOCK_PATH="${SOCK_DIR}/${SOCK_PATTERN}"
+  fi
 
-  kitty --detach --instance-group "$INSTANCE_GROUP" \
+  # Launch kitty with the saved session.
+  # env -u: when this runs from inside a Claude session, kitty inherits
+  # CLAUDE_CODE_CHILD_SESSION=1 and every claude in the window (and every
+  # future tab of the instance-group) disables transcript saving.
+  env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID \
+    -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_EXECPATH -u CLAUDECODE -u AI_AGENT \
+    kitty --detach --instance-group "$RUN_INSTANCE_GROUP" \
     --session "$CONF" \
     -o allow_remote_control=yes \
-    -o "listen_on=unix:${SOCK_DIR}/${SOCK_PATTERN}" \
+    -o "listen_on=unix:${SOCK_PATH}" \
     -o background=#000000 \
     -o background_opacity=0.9 \
     -o cursor_blink_interval=0.5 \
