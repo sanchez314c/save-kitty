@@ -8,3 +8,7 @@ dist/
 build/
 .env
 .venv/
+archive/
+.env.*
+!.env.example
+node_modules/
