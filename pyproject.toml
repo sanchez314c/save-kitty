@@ -1,0 +1,40 @@
+[project]
+name = "save-kitty"
+version = "1.0.0"
+description = "Persistent tab session management for Kitty terminal"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Jason Paul Michaels", email = "jason@speedheathens.com" }
+]
+keywords = ["kitty", "terminal", "session", "tabs", "claude"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Terminals :: Terminal Emulators/X Terminals",
+]
+
+[project.urls]
+Homepage = "https://github.com/jasonpaulmichaels/save-kitty"
+Repository = "https://github.com/jasonpaulmichaels/save-kitty"
+Issues = "https://github.com/jasonpaulmichaels/save-kitty/issues"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
